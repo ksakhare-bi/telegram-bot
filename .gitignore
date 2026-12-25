@@ -1,0 +1,12 @@
+.env
+.venv/
+.browser_profile/
+logs/
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.csv
+*.xlsx
