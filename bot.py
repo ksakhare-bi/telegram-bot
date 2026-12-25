@@ -57,17 +57,28 @@ ACTIVE_TASKS: dict[str, dict[str, Any]] = {}
 PENDING_CONFIRMATIONS: dict[str, dict[str, Any]] = {}
 
 
-def _allowed_user_id() -> int | None:
+def _is_public_mode() -> bool:
+    if os.getenv("ALLOW_PUBLIC_ACCESS", "").strip().lower() in {"true", "1", "yes"}:
+        return True
+    return os.getenv("ALLOWED_TELEGRAM_USER_ID", "").strip() == "*"
+
+
+def _allowed_user_ids() -> set[int]:
     raw = os.getenv("ALLOWED_TELEGRAM_USER_ID", "").strip()
-    if not raw or not raw.isdigit():
-        return None
-    return int(raw)
+    ids: set[int] = set()
+    for part in raw.split(","):
+        p = part.strip()
+        if p.isdigit():
+            ids.add(int(p))
+    return ids
 
 
 async def _is_authorized(update: Update) -> bool:
-    allowed_id = _allowed_user_id()
+    if _is_public_mode():
+        return True
+    allowed_ids = _allowed_user_ids()
     user = update.effective_user
-    if allowed_id is None or user is None or user.id != allowed_id:
+    if not allowed_ids or user is None or user.id not in allowed_ids:
         if update.effective_message:
             await update.effective_message.reply_text(
                 "Unauthorized. This bot is restricted to its owner."
@@ -1702,8 +1713,10 @@ def build_application() -> Application:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise SystemExit("TELEGRAM_BOT_TOKEN is missing in .env")
-    if _allowed_user_id() is None:
-        raise SystemExit("ALLOWED_TELEGRAM_USER_ID must be a numeric Telegram ID in .env")
+    if not _is_public_mode() and not _allowed_user_ids():
+        raise SystemExit(
+            "Set ALLOWED_TELEGRAM_USER_ID (single ID, comma-separated IDs, or '*') in .env"
+        )
 
     app = Application.builder().token(token).post_init(_post_init).build()
 
