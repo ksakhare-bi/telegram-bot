@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
   Activity,
-  Clock,
+  Bell,
+  CalendarClock,
   Download,
   ExternalLink,
-  Eye,
   Globe,
   History,
   Mail,
@@ -28,10 +28,80 @@ async function apiFetch(path, options = {}) {
   return data
 }
 
-function RunResultsCard({
+function formatDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+const ACTION_LABELS = {
+  search: 'Telegram Search',
+  web_search: 'Web Search',
+  scrape: 'Telegram Website Read',
+  web_scrape: 'Website Read',
+  ask: 'Telegram Question',
+  web_ask: 'Question Asked',
+  login_session: 'Website Login Saved',
+  intent_router: 'Smart Message Check',
+  clear: 'Data Cleared',
+  web_clear: 'Data Cleared',
+  restore: 'Data Restored',
+  web_restore: 'Data Restored',
+  web_email: 'Email Sent',
+  web_schedule: 'Auto Search Added',
+  web_watch: 'Page Alert Added',
+}
+
+function formatAction(action) {
+  return ACTION_LABELS[action] || action.replace(/_/g, ' ')
+}
+
+function formatDuration(ms) {
+  if (!ms || ms < 1000) return `${ms || 0} ms`
+  return `${(ms / 1000).toFixed(1)}s`
+}
+
+const PAGE_META = {
+  search: {
+    title: 'Search the Web',
+    subtitle: 'Search Google News, Wikipedia, and Hacker News to get a quick answer and links.',
+  },
+  scrape: {
+    title: 'Read a Website',
+    subtitle: 'Paste any webpage link to extract its summary and important links.',
+  },
+  ask: {
+    title: 'Ask My Saved Pages',
+    subtitle: 'Ask a question and get an answer only from pages you previously saved.',
+  },
+  schedules: {
+    title: 'Auto Searches',
+    subtitle: 'Repeat a search automatically every day or week and receive it on Telegram.',
+  },
+  watches: {
+    title: 'Page Alerts',
+    subtitle: 'Get a Telegram message whenever a website you are watching changes.',
+  },
+  history: {
+    title: 'Past Activity',
+    subtitle: 'Click any item below to open its full results again.',
+  },
+  audit: {
+    title: 'System Log',
+    subtitle: 'A simple timeline of actions performed by the bot and dashboard.',
+  },
+}
+
+function ResultsView({
   run,
-  answerText,
-  digestText,
+  summaryHtml,
+  digestHtml,
   emailTo,
   setEmailTo,
   loading,
@@ -40,116 +110,152 @@ function RunResultsCard({
 }) {
   if (!run) {
     return (
-      <div className="rounded-xl border border-neutral-200 bg-white px-6 py-12 text-center text-sm text-neutral-400">
-        No results yet. Run a task above or pick a past run from History.
+      <div className="rounded-xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center">
+        <p className="text-sm font-medium text-neutral-700">Nothing here yet</p>
+        <p className="mt-1 text-xs text-neutral-500">
+          Use the bar above to run your first task, or open an older result from Past Activity.
+        </p>
       </div>
     )
   }
 
+  const isScrape = run.kind === 'scrape'
+  const mainItem = isScrape ? run.results[0] : null
+  const linkItems = isScrape ? run.results.slice(1) : run.results
+
   return (
-    <section className="min-w-0 space-y-4 overflow-hidden rounded-xl border border-neutral-200 bg-white p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3">
+    <section className="min-w-0 space-y-5 overflow-hidden rounded-xl border border-neutral-200 bg-white p-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-100 pb-4">
         <div className="min-w-0 flex-1">
-          <h2 className="break-all text-base font-semibold text-neutral-950">
-            #{run.id} — {run.query}
+          <div className="flex items-center gap-2">
+            <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+              {isScrape ? 'Website' : 'Search'} #{run.id}
+            </span>
+            <span className="text-xs text-neutral-400">{formatDate(run.created_at)}</span>
+          </div>
+          <h2 className="mt-1.5 break-all text-base font-semibold text-neutral-950">
+            {mainItem?.title || run.query}
           </h2>
-          <p className="text-xs text-neutral-500">
-            {run.kind} • {run.results.length} items • {run.created_at}
-          </p>
+          {isScrape && (
+            <a
+              href={run.query}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-0.5 inline-flex max-w-full items-center gap-1 break-all text-xs text-neutral-500 hover:text-neutral-900 hover:underline"
+            >
+              {run.query}
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <a
             href={`${API_BASE}/api/export/${run.id}?fmt=csv`}
-            className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
           >
-            <Download className="h-3.5 w-3.5" /> CSV
+            <Download className="h-3.5 w-3.5" /> Save CSV
           </a>
           <a
             href={`${API_BASE}/api/export/${run.id}?fmt=xlsx`}
-            className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
           >
-            <Download className="h-3.5 w-3.5" /> Excel
+            <Download className="h-3.5 w-3.5" /> Save Excel
           </a>
           <button
             onClick={onDigest}
             disabled={loading}
-            className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
           >
-            <Sparkles className="h-3.5 w-3.5" /> Digest
+            <Sparkles className="h-3.5 w-3.5" /> Summarize
           </button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row">
+      {/* Summary / Answer Box */}
+      {(summaryHtml || (isScrape && mainItem?.summary)) && (
+        <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4">
+          <p className="mb-1.5 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
+            {isScrape ? 'Page Summary' : 'Quick Answer'}
+          </p>
+          {summaryHtml ? (
+            <div
+              className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-800"
+              dangerouslySetInnerHTML={{ __html: summaryHtml }}
+            />
+          ) : (
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-800">
+              {mainItem.summary}
+            </p>
+          )}
+        </div>
+      )}
+
+      {digestHtml && (
+        <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4">
+          <p className="mb-1.5 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
+            Short Digest
+          </p>
+          <div
+            className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-800"
+            dangerouslySetInnerHTML={{ __html: digestHtml }}
+          />
+        </div>
+      )}
+
+      {/* Email Bar */}
+      <div className="flex flex-col gap-2 rounded-lg border border-neutral-100 bg-neutral-50/70 p-3 sm:flex-row sm:items-center">
         <input
           value={emailTo}
           onChange={(e) => setEmailTo(e.target.value)}
-          placeholder="Recipient email (optional if GMAIL_ADDRESS is set)"
-          className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs focus:border-neutral-950 focus:bg-white focus:outline-none"
+          placeholder="Enter email address (leave blank to send to your default Gmail)"
+          className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs focus:border-neutral-950 focus:outline-none"
         />
         <button
           onClick={onEmail}
           disabled={loading}
           className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-neutral-950 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
         >
-          <Mail className="h-3.5 w-3.5" /> Email Results
+          <Mail className="h-3.5 w-3.5" /> Send by Email
         </button>
       </div>
 
-      {answerText && (
-        <div
-          className="whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-sm leading-relaxed text-neutral-800"
-          dangerouslySetInnerHTML={{ __html: answerText }}
-        />
-      )}
-
-      {digestText && (
-        <div
-          className="whitespace-pre-wrap rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-sm leading-relaxed text-neutral-800"
-          dangerouslySetInnerHTML={{ __html: digestText }}
-        />
-      )}
-
-      <div className="divide-y divide-neutral-100">
-        {run.results.map((item, idx) => (
-          <div key={idx} className="min-w-0 py-3 first:pt-0 last:pb-0">
-            <div className="flex items-start justify-between gap-3">
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-neutral-900 hover:underline"
-              >
-                <span className="break-words">
-                  {idx + 1}. {item.title || item.url}
-                </span>
-                <ExternalLink className="h-3 w-3 shrink-0 text-neutral-400" />
-              </a>
-              <span className="shrink-0 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
-                {item.source}
-              </span>
-            </div>
-            {item.summary && (
-              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-neutral-500">
-                {item.summary}
-              </p>
-            )}
+      {/* Links List */}
+      {linkItems.length > 0 && (
+        <div>
+          <p className="mb-3 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
+            {isScrape ? `Links found on page (${linkItems.length})` : `Sources found (${linkItems.length})`}
+          </p>
+          <div className="divide-y divide-neutral-100 rounded-lg border border-neutral-200">
+            {linkItems.map((item, idx) => (
+              <div key={idx} className="min-w-0 px-4 py-3 hover:bg-neutral-50">
+                <div className="flex items-start justify-between gap-3">
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-neutral-900 hover:underline"
+                  >
+                    <span className="break-words">{item.title || item.url}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0 text-neutral-400" />
+                  </a>
+                  <span className="shrink-0 rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                    {item.source === 'Page Link' ? 'Link' : item.source}
+                  </span>
+                </div>
+                {item.summary && (
+                  <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-neutral-500">
+                    {item.summary}
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </section>
   )
-}
-
-const PAGE_TITLES = {
-  search: 'Search',
-  scrape: 'Scrape URL',
-  ask: 'Ask Saved',
-  schedules: 'Schedules',
-  watches: 'Watches',
-  history: 'History',
-  audit: 'Audit Logs',
 }
 
 export default function App() {
@@ -217,7 +323,7 @@ export default function App() {
       setScrapeRun(data.run)
       setScrapeSummary(data.summary || '')
       setNav('scrape')
-      notify('Page scraped successfully')
+      notify('Website read successfully')
       refreshAll()
     } catch (err) {
       notify(err.message, 'error')
@@ -244,19 +350,13 @@ export default function App() {
       })
       setSearchRun(data.run)
       setSearchAnswer(data.answer || '')
-      notify(`Collected ${data.run.results.length} results for "${q}"`)
+      notify(`Found ${data.run.results.length} results for "${q}"`)
       refreshAll()
     } catch (err) {
       notify(err.message, 'error')
     } finally {
       setLoading(false)
     }
-  }
-
-  const handleScrapeSubmit = async (e) => {
-    e.preventDefault()
-    if (!scrapeUrl.trim()) return
-    await runScrape(scrapeUrl.trim(), forceJs)
   }
 
   const handleAsk = async (e) => {
@@ -293,7 +393,7 @@ export default function App() {
         body: JSON.stringify({ keyword: schedKeyword, interval_type: schedInterval }),
       })
       setSchedKeyword('')
-      notify('Schedule created')
+      notify('Auto search added')
       refreshAll()
     } catch (err) {
       notify(err.message, 'error')
@@ -312,7 +412,7 @@ export default function App() {
         body: JSON.stringify({ url: watchUrl, interval_seconds: Number(watchInterval) }),
       })
       setWatchUrl('')
-      notify('Page watch started')
+      notify('Page alert started')
       refreshAll()
     } catch (err) {
       notify(err.message, 'error')
@@ -363,7 +463,7 @@ export default function App() {
       setScrapeSummary('')
       setScrapeDigest('')
       setAskHistory([])
-      notify(`Cleared ${c.runs} runs, ${c.schedules} schedules, ${c.watches} watches`)
+      notify(`Cleared ${c.runs} items, ${c.schedules} auto searches, ${c.watches} alerts`)
       refreshAll()
     } catch (err) {
       notify(err.message, 'error')
@@ -406,33 +506,35 @@ export default function App() {
 
   const navGroups = [
     {
-      heading: 'Collect',
+      heading: 'Find & Read',
       items: [
-        { id: 'search', label: 'Search', icon: Search },
-        { id: 'scrape', label: 'Scrape URL', icon: Globe },
-        { id: 'ask', label: 'Ask Saved', icon: MessageSquare },
+        { id: 'search', label: 'Search Web', icon: Search },
+        { id: 'scrape', label: 'Read a Website', icon: Globe },
+        { id: 'ask', label: 'Ask Saved Pages', icon: MessageSquare },
       ],
     },
     {
-      heading: 'Automation',
+      heading: 'Automations',
       items: [
-        { id: 'schedules', label: 'Schedules', icon: Clock, count: overview.schedules.length },
-        { id: 'watches', label: 'Watches', icon: Eye, count: overview.watches.length },
+        { id: 'schedules', label: 'Auto Searches', icon: CalendarClock, count: overview.schedules.length },
+        { id: 'watches', label: 'Page Alerts', icon: Bell, count: overview.watches.length },
       ],
     },
     {
-      heading: 'Data',
+      heading: 'Records',
       items: [
-        { id: 'history', label: 'History', icon: History, count: overview.history.length },
-        { id: 'audit', label: 'Audit Logs', icon: Activity, count: overview.audit_logs.length },
+        { id: 'history', label: 'Past Activity', icon: History, count: overview.history.length },
+        { id: 'audit', label: 'System Log', icon: Activity, count: overview.audit_logs.length },
       ],
     },
   ]
 
+  const meta = PAGE_META[nav]
+
   return (
     <div className="flex h-screen overflow-hidden bg-neutral-50 text-neutral-900">
-      {/* Fixed Left Sidebar */}
-      <aside className="hidden h-full w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-neutral-200 bg-white p-4 md:flex">
+      {/* Fixed Sidebar */}
+      <aside className="hidden h-full w-64 shrink-0 flex-col justify-between overflow-y-auto border-r border-neutral-200 bg-white p-4 md:flex">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-neutral-950 text-white">
@@ -442,7 +544,7 @@ export default function App() {
               <p className="text-sm font-semibold tracking-tight text-neutral-950">
                 Data Assistant
               </p>
-              <p className="text-[11px] text-neutral-500">Admin Console</p>
+              <p className="text-[11px] text-neutral-500">Simple Control Panel</p>
             </div>
           </div>
 
@@ -485,6 +587,9 @@ export default function App() {
         </div>
 
         <div className="space-y-1 border-t border-neutral-200 pt-3">
+          <p className="px-3 pb-1 text-[11px] font-medium tracking-wide text-neutral-400 uppercase">
+            Quick Tools
+          </p>
           <button
             onClick={async () => {
               try {
@@ -496,32 +601,35 @@ export default function App() {
             }}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
           >
-            <Mail className="h-3.5 w-3.5" /> Test Gmail
+            <Mail className="h-3.5 w-3.5" /> Check Gmail Link
           </button>
           <button
             onClick={handleClear}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
           >
-            <Trash2 className="h-3.5 w-3.5" /> Clear Data
+            <Trash2 className="h-3.5 w-3.5" /> Clear Saved Data
           </button>
           <button
             onClick={handleRestore}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Restore Data
+            <RotateCcw className="h-3.5 w-3.5" /> Restore Cleared Data
           </button>
         </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="shrink-0 border-b border-neutral-200 bg-white/90 backdrop-blur">
-          <div className="flex w-full flex-wrap items-center justify-between gap-3 px-6 py-3">
-            <h1 className="text-sm font-semibold text-neutral-950">{PAGE_TITLES[nav]}</h1>
+        <header className="shrink-0 border-b border-neutral-200 bg-white">
+          <div className="flex w-full flex-wrap items-center justify-between gap-3 px-6 py-4">
+            <div>
+              <h1 className="text-base font-semibold text-neutral-950">{meta.title}</h1>
+              <p className="text-xs text-neutral-500">{meta.subtitle}</p>
+            </div>
 
             <div className="flex items-center gap-2">
               <div className="flex flex-wrap gap-1 md:hidden">
-                {Object.keys(PAGE_TITLES).map((id) => (
+                {Object.keys(PAGE_META).map((id) => (
                   <button
                     key={id}
                     onClick={() => setNav(id)}
@@ -531,7 +639,7 @@ export default function App() {
                         : 'bg-neutral-100 text-neutral-700'
                     }`}
                   >
-                    {PAGE_TITLES[id]}
+                    {PAGE_META[id].title}
                   </button>
                 ))}
               </div>
@@ -558,7 +666,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Search View */}
           {nav === 'search' && (
             <>
               <form
@@ -568,7 +675,7 @@ export default function App() {
                 <input
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="Search Google News, Wikipedia, Hacker News..."
+                  placeholder="Type a topic (example: latest AI news)..."
                   className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm focus:border-neutral-950 focus:bg-white focus:outline-none"
                 />
                 <button
@@ -579,10 +686,10 @@ export default function App() {
                 </button>
               </form>
 
-              <RunResultsCard
+              <ResultsView
                 run={searchRun}
-                answerText={searchAnswer}
-                digestText={searchDigest}
+                summaryHtml={searchAnswer}
+                digestHtml={searchDigest}
                 emailTo={emailTo}
                 setEmailTo={setEmailTo}
                 loading={loading}
@@ -592,17 +699,19 @@ export default function App() {
             </>
           )}
 
-          {/* Scrape View */}
           {nav === 'scrape' && (
             <>
               <form
-                onSubmit={handleScrapeSubmit}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (scrapeUrl.trim()) runScrape(scrapeUrl.trim(), forceJs)
+                }}
                 className="flex flex-col gap-2.5 rounded-xl border border-neutral-200 bg-white p-4 sm:flex-row sm:items-center"
               >
                 <input
                   value={scrapeUrl}
                   onChange={(e) => setScrapeUrl(e.target.value)}
-                  placeholder="https://example.com"
+                  placeholder="Paste website link (example: https://example.com)"
                   className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm focus:border-neutral-950 focus:bg-white focus:outline-none"
                 />
                 <label className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-neutral-600">
@@ -612,20 +721,20 @@ export default function App() {
                     onChange={(e) => setForceJs(e.target.checked)}
                     className="rounded border-neutral-300 text-neutral-950 focus:ring-neutral-950"
                   />
-                  JS rendering
+                  Interactive page
                 </label>
                 <button
                   disabled={loading}
                   className="shrink-0 rounded-lg bg-neutral-950 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
                 >
-                  {loading ? 'Scraping...' : 'Scrape'}
+                  {loading ? 'Reading...' : 'Read Page'}
                 </button>
               </form>
 
-              <RunResultsCard
+              <ResultsView
                 run={scrapeRun}
-                answerText={scrapeSummary}
-                digestText={scrapeDigest}
+                summaryHtml={scrapeSummary}
+                digestHtml={scrapeDigest}
                 emailTo={emailTo}
                 setEmailTo={setEmailTo}
                 loading={loading}
@@ -635,7 +744,6 @@ export default function App() {
             </>
           )}
 
-          {/* Ask Saved View */}
           {nav === 'ask' && (
             <div className="space-y-4">
               <form
@@ -645,7 +753,7 @@ export default function App() {
                 <input
                   value={askQuestion}
                   onChange={(e) => setAskQuestion(e.target.value)}
-                  placeholder="Ask anything about pages you have scraped or searched..."
+                  placeholder="Ask a question about pages you already saved..."
                   className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm focus:border-neutral-950 focus:bg-white focus:outline-none"
                 />
                 <select
@@ -653,10 +761,10 @@ export default function App() {
                   onChange={(e) => setAskScope(e.target.value)}
                   className="max-w-xs shrink-0 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-800"
                 >
-                  <option value="all">All saved pages</option>
+                  <option value="all">Look in all saved pages</option>
                   {overview.history.map((h) => (
                     <option key={h.id} value={String(h.id)}>
-                      #{h.id} {h.query.slice(0, 32)}
+                      Only #{h.id}: {h.query.slice(0, 30)}
                     </option>
                   ))}
                 </select>
@@ -664,13 +772,16 @@ export default function App() {
                   disabled={loading}
                   className="shrink-0 rounded-lg bg-neutral-950 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
                 >
-                  {loading ? 'Thinking...' : 'Ask'}
+                  {loading ? 'Checking...' : 'Ask'}
                 </button>
               </form>
 
               {askHistory.length === 0 ? (
-                <div className="rounded-xl border border-neutral-200 bg-white px-6 py-12 text-center text-sm text-neutral-400">
-                  Ask a question above to search across all your saved pages and get a grounded answer.
+                <div className="rounded-xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center">
+                  <p className="text-sm font-medium text-neutral-700">No questions asked yet</p>
+                  <p className="mt-1 text-xs text-neutral-500">
+                    Answers are strictly based on your saved searches and websites—no guessing.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -679,13 +790,13 @@ export default function App() {
                       key={idx}
                       className="space-y-2 rounded-xl border border-neutral-200 bg-white p-5 text-sm"
                     >
-                      <p className="font-semibold text-neutral-950">Q: {item.question}</p>
+                      <p className="font-semibold text-neutral-950">{item.question}</p>
                       <p className="whitespace-pre-wrap leading-relaxed text-neutral-700">
                         {item.answer}
                       </p>
                       {item.sources.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 pt-3">
-                          <span className="text-xs font-medium text-neutral-500">Sources:</span>
+                          <span className="text-xs font-medium text-neutral-500">Answer from:</span>
                           {item.sources.map((s) => (
                             <button
                               key={s.run_id}
@@ -693,7 +804,7 @@ export default function App() {
                               onClick={() => loadRun(s.run_id)}
                               className="rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                             >
-                              #{s.run_id} {s.title.slice(0, 40)}
+                              #{s.run_id} {s.title.slice(0, 36)}
                             </button>
                           ))}
                         </div>
@@ -705,7 +816,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Schedules View */}
           {nav === 'schedules' && (
             <div className="space-y-4">
               <form
@@ -715,7 +825,7 @@ export default function App() {
                 <input
                   value={schedKeyword}
                   onChange={(e) => setSchedKeyword(e.target.value)}
-                  placeholder="Keyword to monitor automatically..."
+                  placeholder="Topic to search automatically..."
                   className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm focus:border-neutral-950 focus:bg-white focus:outline-none"
                 />
                 <select
@@ -723,35 +833,39 @@ export default function App() {
                   onChange={(e) => setSchedInterval(e.target.value)}
                   className="shrink-0 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-800"
                 >
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="test">Test (60s)</option>
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                  <option value="test">Every 1 minute (test)</option>
                 </select>
                 <button
                   disabled={loading}
                   className="shrink-0 rounded-lg bg-neutral-950 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
                 >
-                  Add Schedule
+                  Turn On
                 </button>
               </form>
 
               <section className="rounded-xl border border-neutral-200 bg-white p-5">
                 {overview.schedules.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-neutral-400">No active schedules.</p>
+                  <p className="py-8 text-center text-sm text-neutral-400">
+                    No auto searches are running. Add one above to get updates on Telegram.
+                  </p>
                 ) : (
                   <div className="divide-y divide-neutral-100">
                     {overview.schedules.map((s) => (
                       <div key={s.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                        <span className="min-w-0 truncate">
-                          <span className="font-medium text-neutral-950">#{s.id} {s.keyword}</span>{' '}
-                          <span className="text-xs text-neutral-500">({s.interval_type})</span>
-                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-neutral-950">{s.keyword}</p>
+                          <p className="text-xs text-neutral-500">
+                            Runs {s.interval_type === 'test' ? 'every 1 minute' : s.interval_type}
+                          </p>
+                        </div>
                         <button
                           onClick={async () => {
                             await apiFetch(`/api/schedules/${s.id}`, { method: 'DELETE' })
                             refreshAll()
                           }}
-                          className="shrink-0 rounded-md border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                          className="shrink-0 rounded-md border border-neutral-200 px-3 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                         >
                           Stop
                         </button>
@@ -763,7 +877,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Watches View */}
           {nav === 'watches' && (
             <div className="space-y-4">
               <form
@@ -773,7 +886,7 @@ export default function App() {
                 <input
                   value={watchUrl}
                   onChange={(e) => setWatchUrl(e.target.value)}
-                  placeholder="https://example.com"
+                  placeholder="Website link to watch (example: https://example.com)"
                   className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm focus:border-neutral-950 focus:bg-white focus:outline-none"
                 />
                 <input
@@ -781,33 +894,38 @@ export default function App() {
                   min="30"
                   value={watchInterval}
                   onChange={(e) => setWatchInterval(e.target.value)}
+                  title="Check interval in seconds"
                   className="w-28 shrink-0 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm"
                 />
                 <button
                   disabled={loading}
                   className="shrink-0 rounded-lg bg-neutral-950 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
                 >
-                  Start Watch
+                  Start Alert
                 </button>
               </form>
 
               <section className="rounded-xl border border-neutral-200 bg-white p-5">
                 {overview.watches.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-neutral-400">No active watches.</p>
+                  <p className="py-8 text-center text-sm text-neutral-400">
+                    No page alerts are active. Paste a link above to be notified when it changes.
+                  </p>
                 ) : (
                   <div className="divide-y divide-neutral-100">
                     {overview.watches.map((w) => (
                       <div key={w.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                        <span className="min-w-0 truncate">
-                          <span className="font-medium text-neutral-950">#{w.id}</span> {w.url}{' '}
-                          <span className="text-xs text-neutral-500">({w.interval_seconds}s)</span>
-                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-neutral-950">{w.url}</p>
+                          <p className="text-xs text-neutral-500">
+                            Checks every {w.interval_seconds} seconds
+                          </p>
+                        </div>
                         <button
                           onClick={async () => {
                             await apiFetch(`/api/watches/${w.id}`, { method: 'DELETE' })
                             refreshAll()
                           }}
-                          className="shrink-0 rounded-md border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                          className="shrink-0 rounded-md border border-neutral-200 px-3 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                         >
                           Stop
                         </button>
@@ -819,29 +937,30 @@ export default function App() {
             </div>
           )}
 
-          {/* History View */}
           {nav === 'history' && (
-            <section className="rounded-xl border border-neutral-200 bg-white p-5">
+            <section className="rounded-xl border border-neutral-200 bg-white">
               {overview.history.length === 0 ? (
-                <p className="py-8 text-center text-sm text-neutral-400">No history yet.</p>
+                <p className="px-6 py-14 text-center text-sm text-neutral-400">
+                  No past activity yet. Search the web or read a website to get started.
+                </p>
               ) : (
                 <div className="divide-y divide-neutral-100">
                   {overview.history.map((h) => (
                     <button
                       key={h.id}
                       onClick={() => loadRun(h.id)}
-                      className="flex w-full items-center justify-between py-3 text-left hover:bg-neutral-50"
+                      className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-neutral-50"
                     >
-                      <div className="min-w-0 flex-1 pr-3">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-neutral-900">
-                          #{h.id} {h.query}
+                          {h.query}
                         </p>
-                        <p className="text-xs text-neutral-500">
-                          {h.kind} • {h.created_at}
+                        <p className="mt-0.5 text-xs text-neutral-500">
+                          {h.kind === 'scrape' ? 'Website read' : 'Web search'} • {formatDate(h.created_at)}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
-                        {h.count} items
+                      <span className="shrink-0 rounded-md bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700">
+                        Open →
                       </span>
                     </button>
                   ))}
@@ -850,28 +969,38 @@ export default function App() {
             </section>
           )}
 
-          {/* Audit Logs View */}
           {nav === 'audit' && (
-            <section className="rounded-xl border border-neutral-200 bg-white p-5">
+            <section className="rounded-xl border border-neutral-200 bg-white">
               {overview.audit_logs.length === 0 ? (
-                <p className="py-8 text-center text-sm text-neutral-400">No audit logs yet.</p>
+                <p className="px-6 py-14 text-center text-sm text-neutral-400">
+                  No system events recorded yet.
+                </p>
               ) : (
                 <div className="divide-y divide-neutral-100">
                   {overview.audit_logs.map((log) => (
-                    <div key={log.id} className="flex items-center justify-between gap-4 py-2.5 text-xs">
+                    <div key={log.id} className="flex items-center justify-between gap-4 px-5 py-3">
                       <div className="min-w-0">
-                        <span className="font-semibold text-neutral-900">{log.action}</span>
-                        <p className="truncate text-neutral-500">{log.detail}</p>
+                        <p className="text-sm font-medium text-neutral-900">
+                          {formatAction(log.action)}
+                        </p>
+                        <p className="truncate text-xs text-neutral-500">
+                          {log.detail}
+                        </p>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-md px-2 py-0.5 font-medium ${
-                          log.status === 'ok'
-                            ? 'bg-neutral-100 text-neutral-800'
-                            : 'bg-red-50 text-red-700'
-                        }`}
-                      >
-                        {log.status} • {log.duration_ms}ms
-                      </span>
+                      <div className="shrink-0 text-right">
+                        <span
+                          className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                            log.status === 'ok'
+                              ? 'bg-neutral-100 text-neutral-800'
+                              : 'bg-red-50 text-red-700'
+                          }`}
+                        >
+                          {log.status === 'ok' ? 'Done' : 'Error'}
+                        </span>
+                        <p className="mt-0.5 text-[11px] text-neutral-400">
+                          {formatDuration(log.duration_ms)} • {formatDate(log.created_at)}
+                        </p>
+                      </div>
                     </div>
                   ))}
                 </div>
